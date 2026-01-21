@@ -1,18 +1,22 @@
 package org.example.user_feedback_stream.kafka;
 
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.example.user_feedback_stream.model.FeedbackEvent;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
-import org.springframework.stereotype.Component;
+import org.springframework.retry.annotation.Backoff;
+import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 
+import java.time.Duration;
 
 @Service
+@Slf4j
 public class FeedbackConsumer {
 
     @Autowired
@@ -21,23 +25,39 @@ public class FeedbackConsumer {
     @Value("${app.recommender.incoming-path}")
     private String incomingPath;
 
-    public FeedbackConsumer() {
+    @Value("${app.recommender.timeout:10s}")
+    private Duration timeout;
+
+    @KafkaListener(topics = "${app.topic}", groupId = "${spring.kafka.consumer.group-id}")
+    public void onMessage(ConsumerRecord<String, FeedbackEvent> record, Acknowledgment ack) {
+        FeedbackEvent event = record.value();
+        log.info("Evento de feedback consumido: key={}, userId={}, itemId={}, timestamp={}", 
+                record.key(), event.getUserId(), event.getItemId(), event.getTimestamp());
+
+        sendToRecommender(event);
+        ack.acknowledge();
+        log.debug("Evento procesado y confirmado para usuario: {}", event.getUserId());
     }
 
-    //simple
-    @KafkaListener(topics = "${app.topic}", groupId = "${spring.kafka.consumer.group-id}")
-    public void onMessage(FeedbackEvent event){
-        System.out.printf("Consumed: user=%d item=%d ts=%d%n", event.getUserId(), event.getItemId(), event.getTimestamp());
-
-        recommenderWebClient.post()
-                .uri(incomingPath)
-                .bodyValue(event)
-                .retrieve()
-                .toBodilessEntity()
-                .doOnSuccess(response -> System.out.println("Enviado a Flask correctamente"))
-                .doOnError(error -> System.err.println("Error al enviar a Flask: " + error.getMessage()))
-                .subscribe();
-
+    private void sendToRecommender(FeedbackEvent event) {
+        log.debug("Enviando evento de feedback al servicio recomendador: userId={}", event.getUserId());
+        
+        try {
+            recommenderWebClient.post()
+                    .uri(incomingPath)
+                    .bodyValue(event)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .timeout(timeout)
+                    .doOnSuccess(response -> 
+                        log.info("Evento de feedback enviado exitosamente al recomendador para usuario: {}", event.getUserId())
+                    )
+                    .block();
+        } catch (Exception e) {
+            log.error("Error al conectar con el servicio recomendador para usuario: {}. Servicio no disponible: {}", 
+                     event.getUserId(), e.getMessage());
+            // No relanzamos la excepción para evitar que el consumer se detenga
+        }
     }
 
 

@@ -1,35 +1,5 @@
-server:
-  port: 8080
-
-app:
-  topic: user-feedback
-  recommender:
-    base-url: http://localhost:5000     # Api Rest Recomendador
-    incoming-path: /api/feedback/incoming
-
 spring:
   application:
     name: User Feedback Stream
-
-  kafka:
-    bootstrap-servers: localhost:9094
-
-    # Producer -> JSON
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
-
-    # Consumer -> JSON
-    consumer:
-      group-id: feedback-consumer-group
-      auto-offset-reset: earliest
-      enable-auto-commit: false   # IMPORTANTE: para confirmar solo si procesamos bien
-      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer # para evitar que se rompa por si llega un json mal formado
-      properties:
-        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
-        spring.json.trusted.packages: org.example.user_feedback_stream.model
-
-    listener:
-      ack-mode: manual_immediate     # confirmamos offsets a mano
-      concurrency: 1                 # puedes subir esto luego (2, 3, ...)
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}

@@ -1,0 +1,55 @@
+server:
+  port: 8080
+
+app:
+  topic: user-feedback
+  recommender:
+    base-url: http://localhost:5000
+    incoming-path: /api/feedback/incoming
+    timeout: 5s
+    max-retries: 3
+
+spring:
+  application:
+    name: User Feedback Stream
+
+  kafka:
+    bootstrap-servers: localhost:9094
+    
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      retries: 3
+      acks: 1
+
+    consumer:
+      group-id: feedback-consumer-group-dev
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: org.example.user_feedback_stream.model
+        spring.json.value.default.type: org.example.user_feedback_stream.model.FeedbackEvent
+
+
+    listener:
+      ack-mode: manual_immediate
+      concurrency: 1
+
+logging:
+  level:
+    org.example.user_feedback_stream: DEBUG
+    org.springframework.kafka: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,info
+  endpoint:
+    health:
+      show-details: always
